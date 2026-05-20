@@ -1,56 +1,29 @@
 ```
-# Audio files
-*.mp3
-*.wav
-*.flac
-*.aac
-*.ogg
-
-# JSON output files
-*.json
-
-# Text files
-*.txt
-
-# Compiled Python files
-*.pyc
+# Python
 __pycache__/
+*.pyc
+*.pyo
+*.pyd
 
 # Dependencies
-.venv/
 venv/
-env/
-node_modules/
-
-# Logs
-*.log
-
-# Temporary files
-*.tmp
-*.temp
-
-# Environment variables
+.venv/
 .env
 .env.local
 *.env.*
 
-# Editors
+# Logs
+*.log
+
+# Editor/IDE
 .vscode/
 .idea/
 *.swp
 *.swo
+*.tmp
 
-# OS specific
-.DS_Store
-Thumbs.db
-
-# Coverage reports
-coverage/
-htmlcov/
-.coverage
-
-# Distribution artifacts
+# Build artifacts
 dist/
 build/
-target/
+*.out
 ```
