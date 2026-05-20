@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IBKR Terminal - PEAD Strategy Simulation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --ibkr-bg: #f5f5f5;
+            --ibkr-panel: #ffffff;
+            --ibkr-border: #d1d5db;
+            --ibkr-text: #1f2937;
+            --ibkr-blue: #0056b3;
+            --ibkr-green: #008f39;
+            --ibkr-red: #cc0000;
+        }
+
+        body {
+            background-color: var(--ibkr-bg);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: var(--ibkr-text);
+            overflow: hidden;
+        }
+
+        .ibkr-panel {
+            background: var(--ibkr-panel);
+            border: 1px solid var(--ibkr-border);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        .ibkr-header {
+            background: #e5e7eb;
+            border-bottom: 1px solid var(--ibkr-border);
+            font-weight: 600;
+            font-size: 0.85rem;
+            padding: 4px 8px;
+        }
+
+        .data-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+            gap: 1px;
+            background: var(--ibkr-border);
+            border: 1px solid var(--ibkr-border);
+        }
+
+        .data-cell {
+            background: white;
+            padding: 4px 8px;
+            font-size: 0.85rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .data-cell.header {
+            background: #f9fafb;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .btn-ibkr {
+            background: #f3f4f6;
+            border: 1px solid #d1d5db;
+            padding: 4px 12px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.1s;
+        }
+
+        .btn-ibkr:hover {
+            background: #e5e7eb;
+        }
+
+        .btn-ibkr:active {
+            background: #d1d5db;
+        }
+
+        .text-up { color: var(--ibkr-green); }
+        .text-down { color: var(--ibkr-red); }
+        
+        .sue-high { background-color: #dcfce7; }
+        .sue-low { background-color: #fee2e2; }
+
+        /* Scrollbar styling */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #c1c1c1; }
+        ::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+
+        .blink { animation: blinker 1s linear infinite; }
+        @keyframes blinker { 50% { opacity: 0; } }
+    </style>
+</head>
+<body class="h-screen flex flex-col">
+
+    <!-- Top Menu Bar -->
+    <div class="bg-white border-b border-gray-300 px-4 py-1 flex items-center justify-between text-xs">
+        <div class="flex space-x-4">
+            <span class="font-bold text-blue-800">IBKR <span class="text-gray-500 font-normal">| PEAD Strategy Terminal</span></span>
+            <span class="hover:bg-gray-100 px-2 py-1 cursor-pointer">File</span>
+            <span class="hover:bg-gray-100 px-2 py-1 cursor-pointer">View</span>
+            <span class="hover:bg-gray-100 px-2 py-1 cursor-pointer">Tools</span>
+            <span class="hover:bg-gray-100 px-2 py-1 cursor-pointer">Help</span>
+        </div>
+        <div class="flex items-center space-x-3">
+            <span class="text-green-600 font-semibold">● Connected: Paper Trading</span>
+            <span class="text-gray-500">Acct: DU1234567</span>
+            <button class="bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded hover:bg-red-100">Disconnect</button>
+        </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex overflow-hidden">
+        
+        <!-- Left Panel: PEAD Scanner -->
+        <div class="w-1/2 flex flex-col border-r border-gray-300">
+            <div class="ibkr-header flex justify-between items-center">
+                <span>PEAD Scanner (SUE > 2.0)</span>
+                <div class="space-x-1">
+                    <button class="btn-ibkr" onclick="refreshScanner()">↻ Refresh</button>
+                    <button class="btn-ibkr">⚙ Config</button>
+                </div>
+            </div>
+            <div class="flex-1 overflow-auto">
+                <div class="data-grid" id="scannerGrid">
+                    <!-- Headers -->
+                    <div class="data-cell header">Symbol</div>
+                    <div class="data-cell header">Price</div>
+                    <div class="data-cell header">Change%</div>
+                    <div class="data-cell header">Vol</div>
+                    <div class="data-cell header">EPS Act</div>
+                    <div class="data-cell header">EPS Est</div>
+                    <div class="data-cell header">SUE Score</div>
+                    <div class="data-cell header">Days Since</div>
+                    <div class="data-cell header">Action</div>
+                </div>
+                <!-- Rows injected via JS -->
+            </div>
+        </div>
+
+        <!-- Right Panel: Analysis & Trading -->
+        <div class="w-1/2 flex flex-col">
+            
+            <!-- Top Right: Chart -->
+            <div class="h-1/2 flex flex-col border-b border-gray-300">
+                <div class="ibkr-header flex justify-between">
+                    <span id="chartTitle">Select a Symbol</span>
+                    <div class="space-x-2">
+                        <span class="cursor-pointer hover:text-blue-600">1D</span>
+                        <span class="cursor-pointer hover:text-blue-600 font-bold">1M</span>
+                        <span class="cursor-pointer hover:text-blue-600">3M</span>
+                        <span class="cursor-pointer hover:text-blue-600">1Y</span>
+                    </div>
+                </div>
+                <div class="flex-1 relative bg-white p-2">
+                    <canvas id="peadChart"></canvas>
+                    <div id="noChartMsg" class="absolute inset-0 flex items-center justify-center text-gray-400 text-sm">
+                        Select a stock from the scanner to view drift analysis
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom Right: Order Entry -->
+            <div class="h-1/2 flex flex-col bg-gray-50">
+                <div class="ibkr-header">Order Entry</div>
+                <div class="p-4 grid grid-cols-2 gap-4 text-sm">
+                    
+                    <div class="col-span-2 flex items-center space-x-2">
+                        <label class="w-16 font-bold">Symbol:</label>
+                        <input type="text" id="orderSymbol" class="border border-gray-300 px-2 py-1 w-32 font-mono uppercase" readonly value="--">
+                        <span class="text-xs text-gray-500" id="orderPriceDisplay">Last: --</span>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs text-gray-500 mb-1">Strategy Logic</label>
+                        <div class="bg-white border border-gray-300 p-2 text-xs h-24 overflow-y-auto">
+                            <p><strong>SUE:</strong> <span id="logicSue" class="font-mono">--</span></p>
+                            <p><strong>Drift:</strong> <span id="logicDrift" class="font-mono">--</span></p>
+                            <p><strong>Signal:</strong> <span id="logicSignal" class="font-bold text-green-600">--</span></p>
+                            <p class="mt-1 text-gray-400 italic">Auto-calc based on 60d post-earnings window.</p>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2">
+                        <div class="flex justify-between">
+                            <label>Action:</label>
+                            <select id="orderAction" class="border border-gray-300 text-xs p-1">
+                                <option value="BUY">BUY</option>
+                                <option value="SELL">SELL</option>
+                                <option value="SSHORT">SHORT</option>
+                            </select>
+                        </div>
+                        <div class="flex justify-between">
+                            <label>Quantity:</label>
+                            <input type="number" id="orderQty" value="100" class="border border-gray-300 w-20 text-right px-1">
+                        </div>
+                        <div class="flex justify-between">
+                            <label>Type:</label>
+                            <select class="border border-gray-300 text-xs p-1">
+                                <option>LMT</option>
+                                <option>MKT</option>
+                                <option>STOP</option>
+                            </select>
+                        </div>
+                        <div class="flex justify-between">
+                            <label>Limit Price:</label>
+                            <input type="number" id="orderLimit" class="border border-gray-300 w-20 text-right px-1">
+                        </div>
+                    </div>
+
+                    <div class="col-span-2 flex justify-end space-x-2 mt-2">
+                        <button class="bg-green-600 text-white px-6 py-2 hover:bg-green-700 font-bold text-sm rounded shadow" onclick="submitOrder('BUY')">BUY</button>
+                        <button class="bg-red-600 text-white px-6 py-2 hover:bg-red-700 font-bold text-sm rounded shadow" onclick="submitOrder('SELL')">SELL</button>
+                    </div>
+                </div>
+
+                <!-- Activity Log -->
+                <div class="flex-1 border-t border-gray-300 bg-white m-2 mt-0 overflow-auto">
+                    <div class="ibkr-header text-xs py-1">Activity Log</div>
+                    <div id="activityLog" class="text-xs font-mono p-1 space-y-1">
+                        <div class="text-gray-400">System ready...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Mock Data for PEAD Strategy
+        const mockStocks = [
+            { symbol: 'NVDA', price: 890.50, change: 2.4, vol: '45M', epsAct: 5.16, epsEst: 4.60, sue: 3.8, days: 2 },
+            { symbol: 'META', price: 485.20, change: -0.5, vol: '12M', epsAct: 4.71, epsEst: 4.32, sue: 2.1, days: 5 },
+            { symbol: 'AMZN', price: 178.10, change: 1.2, vol: '30M', epsAct: 0.98, epsEst: 0.83, sue: 2.9, days: 1 },
+            { symbol: 'TSLA', price: 175.30, change: -3.2, vol: '90M', epsAct: 0.45, epsEst: 0.51, sue: -1.5, days: 3 },
+            { symbol: 'GOOGL', price: 165.80, change: 0.8, vol: '18M', epsAct: 1.89, epsEst: 1.50, sue: 4.2, days: 4 },
+            { symbol: 'MSFT', price: 415.10, change: 0.1, vol: '15M', epsAct: 2.94, epsEst: 2.82, sue: 1.1, days: 10 },
+            { symbol: 'AMD', price: 180.40, change: 4.5, vol: '55M', epsAct: 0.77, epsEst: 0.68, sue: 2.5, days: 2 },
+            { symbol: 'NFLX', price: 605.20, change: -1.1, vol: '8M', epsAct: 5.40, epsEst: 4.49, sue: 3.1, days: 6 },
+        ];
+
+        let peadChartInstance = null;
+        let selectedStock = null;
+
+        function init() {
+            renderScanner();
+        }
+
+        function renderScanner() {
+            const grid = document.getElementById('scannerGrid');
+            // Keep headers, remove rows
+            while (grid.children.length > 9) {
+                grid.removeChild(grid.lastChild);
+            }
+
+            mockStocks.forEach(stock => {
+                const rowClasses = stock.sue > 2.0 ? 'sue-high' : (stock.sue < -1.0 ? 'sue-low' : '');
+                const sueClass = stock.sue > 2.0 ? 'text-up font-bold' : (stock.sue < 0 ? 'text-down' : '');
+                
+                const html = `
+                    <div class="data-cell font-bold cursor-pointer hover:bg-blue-50" onclick="selectStock('${stock.symbol}')">${stock.symbol}</div>
+                    <div class="data-cell">${stock.price.toFixed(2)}</div>
+                    <div class="data-cell ${stock.change >= 0 ? 'text-up' : 'text-down'}">${stock.change > 0 ? '+' : ''}${stock.change}%</div>
+                    <div class="data-cell">${stock.vol}</div>
+                    <div class="data-cell">${stock.epsAct.toFixed(2)}</div>
+                    <div class="data-cell">${stock.epsEst.toFixed(2)}</div>
+                    <div class="data-cell ${sueClass}">${stock.sue.toFixed(2)}</div>
+                    <div class="data-cell">${stock.days}</div>
+                    <div class="data-cell">
+                        <button class="text-blue-600 hover:underline text-xs" onclick="selectStock('${stock.symbol}')">Trade</button>
+                    </div>
+                `;
+                
+                const div = document.createElement('div');
+                div.className = `data-cell ${rowClasses}`; // Wrapper for row logic if needed, but grid handles cells
+                // Actually grid layout means we just append cells sequentially
+                // Let's just inject the innerHTML parts directly as separate children
+                const temp = document.createElement('template');
+                temp.innerHTML = html.trim();
+                while (temp.content.firstChild) {
+                    grid.appendChild(temp.content.firstChild);
+                }
+            });
+        }
+
+        function selectStock(symbol) {
+            selectedStock = mockStocks.find(s => s.symbol === symbol);
+            if (!selectedStock) return;
+
+            // Update UI
+            document.getElementById('chartTitle').innerText = `${symbol} - PEAD Drift Analysis`;
+            document.getElementById('noChartMsg').style.display = 'none';
+            
+            // Order Panel
+            document.getElementById('orderSymbol').value = symbol;
+            document.getElementById('orderPriceDisplay').innerText = `Last: ${selectedStock.price.toFixed(2)}`;
+            document.getElementById('orderLimit').value = selectedStock.price.toFixed(2);
+            
+            // Logic Panel
+            document.getElementById('logicSue').innerText = selectedStock.sue.toFixed(2);
+            document.getElementById('logicSue').className = selectedStock.sue > 2 ? 'font-mono text-green-600 font-bold' : 'font-mono';
+            
+            const driftVal = (selectedStock.change * 0.5).toFixed(2); // Mock drift calc
+            document.getElementById('logicDrift').innerText = `${driftVal}% (Projected)`;
+            
+            const signal = selectedStock.sue > 2.0 ? 'STRONG BUY' : (selectedStock.sue < -1.0 ? 'SHORT' : 'HOLD');
+            const signalEl = document.getElementById('logicSignal');
+            signalEl.innerText = signal;
+            signalEl.className = signal.includes('BUY') ? 'font-bold text-green-600' : (signal.includes('SHORT') ? 'font-bold text-red-600' : 'font-bold text-gray-500');
+
+            updateChart(selectedStock);
+            logActivity(`Selected ${symbol}: SUE ${selectedStock.sue}, Price ${selectedStock.price}`);
+        }
+
+        function updateChart(stock) {
+            const ctx = document.getElementById('peadChart').getContext('2d');
+            
+            // Generate mock drift data points (60 days post earnings)
+            const labels = Array.from({length: 60}, (_, i) => `Day +${i+1}`);
+            const basePrice = stock.price / (1 + (stock.change / 100)); // Approx pre-earnings price
+            
+            // Create a drift curve based on SUE
+            const dataPoints = labels.map((_, i) => {
+                const driftFactor = stock.sue * 0.002; // Higher SUE = steeper drift
+                const noise = (Math.random() - 0.5) * (stock.price * 0.01);
+                return basePrice * (1 + (i * driftFactor)) + noise;
+            });
+
+            if (peadChartInstance) {
+                peadChartInstance.destroy();
+            }
+
+            peadChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Price Drift',
+                        data: dataPoints,
+                        borderColor: stock.sue > 0 ? '#008f39' : '#cc0000',
+                        backgroundColor: stock.sue > 0 ? 'rgba(0, 143, 57, 0.1)' : 'rgba(204, 0, 0, 0.1)',
+                        borderWidth: 2,
+                        fill: true,
+                        pointRadius: 0,
+                        tension: 0.1
+                    },
+                    {
+                        label: 'Earnings Gap',
+                        data: [basePrice, basePrice * (1 + stock.change/100), ...Array(58).fill(basePrice * (1 + stock.change/100))],
+                        borderColor: '#999',
+                        borderDash: [5, 5],
+                        borderWidth: 1,
+                        pointRadius: 0,
+                        fill: false
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        intersect: false,
+                        mode: 'index',
+                    },
+                    plugins: {
+                        legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } },
+                        tooltip: { enabled: true, mode: 'index', intersect: false }
+                    },
+                    scales: {
+                        x: { display: true, ticks: { font: { size: 9 } }, grid: { display: false } },
+                        y: { display: true, ticks: { font: { size: 9 }, callback: (val) => val.toFixed(0) } }
+                    }
+                }
+            });
+        }
+
+        function refreshScanner() {
+            const btn = event.target;
+            btn.classList.add('blink');
+            setTimeout(() => {
+                btn.classList.remove('blink');
+                // Randomize data slightly
+                mockStocks.forEach(s => {
+                    s.price *= (1 + (Math.random() - 0.5) * 0.02);
+                    s.change += (Math.random() - 0.5);
+                });
+                renderScanner();
+                logActivity('Scanner refreshed. Updated prices and SUE scores.');
+                if(selectedStock) selectStock(selectedStock.symbol);
+            }, 800);
+        }
+
+        function submitOrder(action) {
+            if (!selectedStock) {
+                alert('Please select a stock first');
+                return;
+            }
+            const qty = document.getElementById('orderQty').value;
+            const price = document.getElementById('orderLimit').value;
+            const type = 'LMT'; // Simplified
+            
+            logActivity(`<span class="text-blue-600 font-bold">SUBMITTED:</span> ${action} ${qty} ${selectedStock.symbol} @ ${price} (${type})`);
+            
+            // Simulate fill
+            setTimeout(() => {
+                logActivity(`<span class="text-green-600">FILLED:</span> ${action} ${qty} ${selectedStock.symbol} @ ${(price * 0.999).toFixed(2)}`);
+            }, 1500);
+        }
+
+        function logActivity(msg) {
+            const log = document.getElementById('activityLog');
+            const time = new Date().toLocaleTimeString();
+            const entry = document.createElement('div');
+            entry.innerHTML = `<span class="text-gray-400">[${time}]</span> ${msg}`;
+            log.prepend(entry);
+        }
+
+        // Initialize
+        init();
+
+    </script>
+</body>
+</html>
